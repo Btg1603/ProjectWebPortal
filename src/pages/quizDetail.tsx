@@ -7,14 +7,14 @@ import Navbar from "../components/navbar";
 interface Question {
   id: number;
   question: string;
-  options: string[];
+  options: string[] | string;
   correctIndex: number;
 }
 
 interface Quiz {
   id: number;
-  courseId: number;
   title: string;
+  courseId: number;
   questions: Question[];
 }
 
@@ -23,61 +23,72 @@ export default function QuizDetailPage() {
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [answers, setAnswers] = useState<Record<number, number | null>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{ score: number; total: number } | null>(
-    null
-  );
+  const [result, setResult] = useState<{ score: number; total: number } | null>(null);
+  const [showReview, setShowReview] = useState(false);
   const [error, setError] = useState("");
+
   const navigate = useNavigate();
   const { user } = useAuth();
 
+  // ============================
+  // LOAD QUIZ
+  // ============================
   useEffect(() => {
     const fetchQuiz = async () => {
       try {
-        const data = await apiGet<Quiz[]>(`/quizzes?id=${quizId}`);
-        const current = data[0] ?? null;
-        setQuiz(current);
-        if (current) {
-          const initial: Record<number, number | null> = {};
-          current.questions.forEach((q) => {
-            initial[q.id] = null;
-          });
-          setAnswers(initial);
-        }
+        const data = await apiGet<Quiz>(`/quizzes/${quizId}`);
+
+        data.questions = data.questions.map((q) => ({
+          ...q,
+          options: typeof q.options === "string" ? JSON.parse(q.options) : q.options,
+        }));
+
+        setQuiz(data);
+
+        const init: Record<number, number | null> = {};
+        data.questions.forEach((q) => (init[q.id] = null));
+        setAnswers(init);
       } catch (err) {
-        console.error(err);
         setError("Không thể tải bài kiểm tra");
       }
     };
-    if (quizId) fetchQuiz();
+
+    fetchQuiz();
   }, [quizId]);
 
-  const handleSelect = (questionId: number, optionIndex: number) => {
+  // ============================
+  // CHỌN ĐÁP ÁN
+  // ============================
+  const handleSelect = (id: number, index: number) => {
     if (result) return;
-    setAnswers((prev) => ({ ...prev, [questionId]: optionIndex }));
+    setAnswers((prev) => ({ ...prev, [id]: index }));
   };
 
+  // ============================
+  // SUBMIT
+  // ============================
   const handleSubmit = async () => {
     if (!quiz || !user) return;
+
     setSubmitting(true);
     setError("");
-    try {
-      let correct = 0;
-      quiz.questions.forEach((q) => {
-        if (answers[q.id] === q.correctIndex) correct += 1;
-      });
-      const score = Math.round((correct / quiz.questions.length) * 100);
-      setResult({ score, total: quiz.questions.length });
 
-      await apiPost("/quizResults", {
+    try {
+      const payload = {
         userId: user.id,
-        quizId: quiz.id,
-        score,
-        correct,
+        answers: quiz.questions.map((q) => ({
+          QuestionID: q.id,
+          answerIndex: answers[q.id] ?? null,
+        })),
+      };
+
+      const res = await apiPost(`/quizzes/${quiz.id}/submit`, payload);
+
+      setResult({
+        score: Math.round(res.Score),
         total: quiz.questions.length,
-        submittedAt: new Date().toISOString(),
       });
     } catch (err) {
-      console.error(err);
       setError("Có lỗi xảy ra khi nộp bài");
     } finally {
       setSubmitting(false);
@@ -86,131 +97,152 @@ export default function QuizDetailPage() {
 
   if (!quiz) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 via-white to-blue-50">
-        <div className="text-center bg-white p-12 rounded-2xl shadow-xl border border-gray-200">
-          {error ? (
-            <p className="text-red-600 font-semibold text-lg">{error}</p>
-          ) : (
-            <>
-              <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mb-4"></div>
-              <p className="text-gray-600 font-medium">Đang tải bài kiểm tra...</p>
-            </>
-          )}
-        </div>
+      <div className="min-h-screen flex items-center justify-center">
+        <p>Đang tải...</p>
       </div>
     );
   }
 
+  // =================================================================
+  // ========================= JSX ===================================
+  // =================================================================
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-blue-50">
-      {/* Navbar */}
+    <div className="min-h-screen bg-gray-50">
       <Navbar />
-      <div className="max-w-4xl mx-auto px-6 py-10">
-        <button
-          onClick={() => navigate(-1)}
-          className="text-sm text-blue-600 hover:text-blue-700 mb-6 font-semibold flex items-center gap-2 transition-colors"
-        >
-          <span>←</span>
-          <span>Quay lại danh sách bài kiểm tra</span>
-        </button>
-        
-        <div className="bg-white rounded-2xl shadow-xl p-8 mb-8 border border-gray-200">
-          <h1 className="text-3xl font-bold text-gray-900 mb-3 bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-            {quiz.title}
-          </h1>
-          <div className="flex items-center gap-4">
-            <div className="bg-blue-50 px-4 py-2 rounded-lg">
-              <p className="text-sm font-semibold text-gray-700">
-                {quiz.questions.length} câu hỏi trắc nghiệm
-              </p>
-            </div>
-          </div>
-        </div>
 
-        <div className="space-y-6">
-          {quiz.questions.map((q, index) => (
-            <div
-              key={q.id}
-              className="bg-white rounded-2xl border-2 border-gray-200 p-6 shadow-lg hover:shadow-xl transition-all duration-300"
+      <div className="max-w-4xl mx-auto px-6 py-10">
+        <button onClick={() => navigate(-1)} className="text-blue-600 mb-6">
+          ← Quay lại
+        </button>
+
+        <h1 className="text-3xl font-bold mb-6">{quiz.title}</h1>
+
+        {/* ============================ CÂU HỎI ============================ */}
+        {!showReview && (
+          <>
+            <div className="space-y-6">
+              {quiz.questions.map((q, index) => (
+                <div key={q.id} className="bg-white p-6 rounded-xl shadow">
+                  <p className="font-bold mb-3">
+                    Câu {index + 1}: {q.question}
+                  </p>
+
+                  {(q.options as string[]).map((opt, optIndex) => {
+                    const selected = answers[q.id] === optIndex;
+                    return (
+                      <button
+                        key={optIndex}
+                        onClick={() => handleSelect(q.id, optIndex)}
+                        className={`w-full text-left px-4 py-3 mb-2 border rounded-lg ${
+                          selected ? "bg-blue-100 border-blue-500" : "border-gray-300"
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+
+            <button
+              disabled={submitting || !!result}
+              onClick={handleSubmit}
+              className="mt-8 px-6 py-3 bg-blue-600 text-white rounded-xl"
             >
-              <p className="font-bold text-gray-900 mb-4 text-lg">
-                <span className="bg-gradient-to-r from-blue-500 to-purple-600 text-white px-3 py-1 rounded-lg mr-3 text-sm">
-                  Câu {index + 1}
-                </span>
-                {q.question}
-              </p>
-              <div className="space-y-3">
-                {q.options.map((opt, optIndex) => {
-                  const selected = answers[q.id] === optIndex;
-                  const isCorrect =
-                    result && optIndex === q.correctIndex;
-                  const isWrong =
-                    result && selected && optIndex !== q.correctIndex;
-                  return (
-                    <button
-                      key={optIndex}
-                      type="button"
-                      onClick={() => handleSelect(q.id, optIndex)}
-                      className={`w-full text-left px-5 py-4 rounded-xl border-2 text-sm font-medium transition-all duration-300 ${
-                        selected
-                          ? "border-blue-500 bg-blue-50 shadow-md"
-                          : "border-gray-200 hover:bg-gray-50 hover:border-gray-300"
-                      } ${
-                        isCorrect
-                          ? "border-emerald-500 bg-emerald-50 shadow-lg"
-                          : ""
-                      } ${
-                        isWrong ? "border-red-500 bg-red-50 shadow-lg" : ""
-                      }`}
-                    >
-                      {opt}
-                    </button>
-                  );
-                })}
+              {result ? "Đã nộp bài" : submitting ? "Đang nộp..." : "Nộp bài"}
+            </button>
+          </>
+        )}
+
+        {/* ============================ POPUP KẾT QUẢ ============================ */}
+        {result && !showReview && (
+          <>
+            <div className="fixed inset-0 bg-black bg-opacity-40 backdrop-blur-sm z-40"></div>
+
+            <div className="fixed inset-0 z-50 flex items-center justify-center">
+              <div className="bg-white p-8 rounded-2xl shadow-2xl w-[90%] max-w-md text-center">
+                <h2 className="text-3xl font-bold text-green-600 mb-4">🎉 Kết quả bài làm</h2>
+
+                <p className="text-gray-800 text-xl mb-2">
+                  Điểm số: <span className="font-bold text-blue-600">{result.score}%</span>
+                </p>
+
+                <p className="text-gray-700 text-lg">
+                  Số câu đúng:{" "}
+                  <span className="font-semibold text-green-600 ml-1">
+                    {Math.round((result.score / 100) * result.total)}
+                  </span>
+                  / {result.total}
+                </p>
+
+                <button
+                  onClick={() => setShowReview(true)}
+                  className="mt-6 px-6 py-3 bg-blue-600 text-white rounded-xl 
+                    hover:bg-blue-700 transition-all duration-200 shadow-md w-full"
+                >
+                  Xem lại bài làm
+                </button>
               </div>
             </div>
-          ))}
-        </div>
+          </>
+        )}
 
-        {error && (
-          <div className="mt-6 bg-red-50 border-2 border-red-200 rounded-xl p-4 text-center">
-            <p className="text-sm text-red-600 font-semibold">{error}</p>
+        {/* ============================ REVIEW CÂU ĐÚNG / SAI ============================ */}
+        {showReview && (
+          <div className="mt-10 space-y-6">
+            <h2 className="text-2xl font-bold mb-4">Kết quả chi tiết</h2>
+
+            {quiz.questions.map((q, index) => {
+              const userAns = answers[q.id];
+              const isCorrect = userAns === q.correctIndex;
+
+              return (
+                <div
+                  key={q.id}
+                  className={`p-6 rounded-xl border-2 ${
+                    isCorrect ? "border-green-500 bg-green-50" : "border-red-500 bg-red-50"
+                  }`}
+                >
+                  <p className="font-bold mb-3 text-lg">
+                    Câu {index + 1}: {q.question}
+                  </p>
+
+                  {(q.options as string[]).map((opt, optIndex) => {
+                    const selected = userAns === optIndex;
+                    const correct = q.correctIndex === optIndex;
+
+                    return (
+                      <div
+                        key={optIndex}
+                        className={`px-4 py-3 mb-2 rounded-lg border ${
+                          correct
+                            ? "border-green-600 bg-green-100"
+                            : selected
+                            ? "border-red-600 bg-red-100"
+                            : "border-gray-300 bg-white"
+                        }`}
+                      >
+                        {opt}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+
+            <button
+              onClick={() => navigate("/quizzes")}
+              className="mt-6 px-6 py-3 bg-blue-600 text-white rounded-xl 
+                hover:bg-blue-700 transition-all duration-200 shadow-md w-full"
+            >
+              Quay lại danh sách bài kiểm tra
+            </button>
           </div>
         )}
 
-        <div className="mt-8 bg-white rounded-2xl shadow-xl p-6 border border-gray-200 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          {result && (
-            <div className="bg-gradient-to-r from-green-50 to-emerald-50 px-6 py-4 rounded-xl border-2 border-green-200">
-              <p className="text-base text-gray-800 font-semibold">
-                Bạn đúng{" "}
-                <span className="text-green-600 font-bold text-lg">
-                  {Math.round((result.score / 100) * result.total)}
-                </span>{" "}
-                / {result.total} câu (
-                <span className="text-green-600 font-bold text-lg">{result.score}%</span>)
-              </p>
-            </div>
-          )}
-          <button
-            type="button"
-            disabled={submitting || !!result}
-            onClick={handleSubmit}
-            className={`px-8 py-4 rounded-xl font-bold text-white self-end transition-all duration-300 shadow-lg ${
-              submitting || result
-                ? "bg-gray-300 cursor-not-allowed"
-                : "bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 hover:shadow-xl transform hover:-translate-y-0.5"
-            }`}
-          >
-            {result
-              ? "Đã nộp bài"
-              : submitting
-              ? "Đang nộp bài..."
-              : "Nộp bài"}
-          </button>
-        </div>
+        {error && <p className="mt-4 text-red-600 font-semibold">{error}</p>}
       </div>
     </div>
   );
 }
-
-

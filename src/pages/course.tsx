@@ -264,6 +264,7 @@ export default function CourseDetail() {
   const [course, setCourse] = useState<ApiCourse | null>(null);
   const [loading, setLoading] = useState(true);
 
+
   interface Progress {
     id?: string;
     userId: number | string;
